@@ -56,7 +56,7 @@ def _get_pool():
         with _POOL_LOCK:
             if _POOL is None:
                 _POOL = pg_pool.ThreadedConnectionPool(
-                    1, 5, DATABASE_URL, sslmode=DB_SSLMODE, connect_timeout=DB_CONNECT_TIMEOUT
+                    0, 5, DATABASE_URL, sslmode=DB_SSLMODE, connect_timeout=DB_CONNECT_TIMEOUT
                 )
     return _POOL
 
