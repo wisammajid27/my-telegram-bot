@@ -126,6 +126,52 @@ def cache_backup(path, data):
             temp_path.unlink(missing_ok=True)
 
 
+OWN_FILES_TABLE = "bot_sent_files"
+OWN_FILES_KEEP = 30
+
+
+def remember_own_file(file_unique_id):
+    """يتذكر ملفات النسخ اللي يرسلها البوت نفسه حتى ما تنستعيد بالغلط."""
+    if not file_unique_id:
+        return
+    try:
+        with closing(connect()) as conn, conn, conn.cursor() as cursor:
+            cursor.execute(
+                f"CREATE TABLE IF NOT EXISTS {OWN_FILES_TABLE} ("
+                " file_unique_id TEXT PRIMARY KEY,"
+                " created_at TEXT NOT NULL)"
+            )
+            cursor.execute(
+                f"INSERT INTO {OWN_FILES_TABLE} (file_unique_id, created_at)"
+                " VALUES (%s, %s) ON CONFLICT (file_unique_id) DO NOTHING",
+                (file_unique_id, datetime.now(timezone.utc).isoformat()),
+            )
+            cursor.execute(
+                f"DELETE FROM {OWN_FILES_TABLE} WHERE file_unique_id NOT IN ("
+                f" SELECT file_unique_id FROM {OWN_FILES_TABLE}"
+                " ORDER BY created_at DESC, file_unique_id DESC LIMIT %s)",
+                (OWN_FILES_KEEP,),
+            )
+    except psycopg2.Error as exc:
+        logging.warning("Could not record own backup file: %s", exc)
+
+
+def is_own_file(file_unique_id):
+    """صح إذا الملف من نسخ البوت نفسه (يتجاهله هاندلر الاستعادة)."""
+    if not file_unique_id:
+        return False
+    try:
+        with closing(connect()) as conn, conn, conn.cursor() as cursor:
+            cursor.execute(
+                f"SELECT 1 FROM {OWN_FILES_TABLE} WHERE file_unique_id = %s",
+                (file_unique_id,),
+            )
+            return cursor.fetchone() is not None
+    except psycopg2.Error as exc:
+        logging.warning("Could not check own backup file: %s", exc)
+        return False
+
+
 def install_customer_backup(app, admin_id):
     if app.job_queue is None:
         raise RuntimeError("Install python-telegram-bot with the job-queue extra")
@@ -162,12 +208,15 @@ def install_customer_backup(app, admin_id):
                 snapshot = parse_backup(data)
                 await asyncio.to_thread(cache_backup, path, data)
                 label = "نسخة جديدة"
-            await bot.send_document(
+            sent = await bot.send_document(
                 chat_id=admin_id, document=io.BytesIO(data),
                 filename=f"customers-{snapshot['created_at'][:10]}.json",
                 caption=(f"{label}\nوقت النسخ UTC: {snapshot['created_at']}\n"
                          f"العوائل: {len(snapshot['families'])} | الأفراد: {len(snapshot['passengers'])}"),
             )
+            document = getattr(sent, "document", None)
+            if document is not None:
+                await asyncio.to_thread(remember_own_file, document.file_unique_id)
 
     async def backup_command(update, context):
         if authorized(update):
@@ -186,6 +235,12 @@ def install_customer_backup(app, admin_id):
         if not authorized(update):
             return
         message = update.effective_message
+        if await asyncio.to_thread(is_own_file, message.document.file_unique_id):
+            await message.reply_text(
+                "هذا ملف نسخة احتياطية أرسله البوت نفسه — تجاهلته. "
+                "الملف اللي ترسله أنت بنفسك ينستعيد عادي."
+            )
+            return
         if message.document.file_size and message.document.file_size > LIMIT:
             await message.reply_text("حجم الملف أكبر من 20 ميغابايت.")
             return
