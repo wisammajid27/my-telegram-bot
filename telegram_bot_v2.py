@@ -1401,7 +1401,7 @@ USER_COMMANDS = [
 ]
 ADMIN_COMMANDS = [
     BotCommand("backup_customers", "نسخ بيانات كل الزبائن"),
-    BotCommand("restore_customers", "استعادة الزبائن من ملف باك أب (أرسل الملف مع الأمر)"),
+    BotCommand("restore_customers", "استعادة الزبائن من ملف باك أب (أرسل ملف JSON لوحده)"),
     BotCommand("update_prices", "تحديث الأسعار دفعة واحدة"),
     BotCommand("update_price", "تحديث فئة سعر واحدة"),
     BotCommand("add_fare", "إضافة فئة سعر"),

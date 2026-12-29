@@ -207,7 +207,10 @@ def install_customer_backup(app, admin_id):
     admin_messages = filters.ChatType.PRIVATE & filters.User(user_id=admin_id) & filters.UpdateType.MESSAGE
     app.add_handler(CommandHandler("backup_customers", backup_command, filters=admin_messages))
     app.add_handler(MessageHandler(
-        admin_messages & filters.Document.ALL & filters.CaptionRegex(r"^/restore_customers\s*$"),
+        admin_messages & filters.Document.ALL & (
+            filters.CaptionRegex(r"^/restore_customers\s*$")
+            | filters.Document.FileExtension("json")
+        ),
         restore_document,
     ))
     app.job_queue.run_repeating(daily_backup, interval=86400, first=10, name="customer-backup")
